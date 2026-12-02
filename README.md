@@ -1,67 +1,69 @@
-# JobPilot AI
+# AutoApply AI
 
-A responsive career command center for organizing job discovery, candidate details and application progress. Built with FastAPI, SQLite and a lightweight browser dashboard.
+AutoApply AI is a personal job and internship discovery command center built on the existing JobPilot AI FastAPI + SQLite application. It combines candidate profile matching, an application tracker, scheduled opportunity discovery, and assignment/deadline tracking.
 
-## Product modules
+## Open the dashboards
 
-- **Overview:** application totals, status pipeline and recent tracked roles.
-- **Application tracker:** add, edit, filter and delete applications by company, role, platform, date, URL, status and notes.
-- **Candidate profile:** personal details, professional headline, LinkedIn and portfolio links, skills, target roles and location preferences.
-- **Resume parsing:** PDF, DOCX and TXT text extraction with curated technology-skill detection.
-- **Job discovery:** CSV listing import, deduplication, filters and explainable skill/role/location matching.
-- **Job memory:** optional 20-day cleanup of expired internal activity-history events.
-- **Privacy:** original resume files are processed in memory and are not saved.
+- Main tracker: `/`
+- Autonomous discovery dashboard: `/agent`
+- API documentation: `/docs`
+- Health check: `/health`
 
-## Application statuses and platforms
+## Features
 
-Statuses: Applied, Interview, Selected, Rejected, Saved and In Progress.
+- Candidate profile and resume parsing (PDF, DOCX and TXT).
+- Application tracker with statuses: Saved, In Progress, Applied, Interview, Selected and Rejected.
+- Opportunity matching using candidate skills, target roles, location and exclusion preferences.
+- Public-feed discovery adapters for Arbeitnow and Remotive.
+- Manual discovery scan from the dashboard and automatic scans every six hours.
+- Deduplication of discovered opportunities and scan history.
+- Save matching opportunities directly into the existing application tracker as Saved.
+- Assignment tracker with mandatory/optional flag, instructions, assignment URL, submission URL, deadline and status.
+- Render deployment blueprint with persistent SQLite disk.
 
-Platforms: LinkedIn, Internshala, Naukri, Indeed, Foundit, Glassdoor, Freshersworld and Other.
+## Discovery sources and limitations
 
-## 20-day activity retention
+The currently implemented live scanner calls the public Arbeitnow and Remotive job APIs. Coverage is therefore limited to listings returned by those sources; this is not yet a universal scanner for LinkedIn, Internshala, Naukri, Indeed, Foundit, Glassdoor or Freshersworld. Add official APIs, licensed feeds or permitted integrations for additional providers. Do not scrape behind login walls or violate provider terms.
 
-When enabled, JobPilot checks the retention policy during startup and normal API requests. It deletes only internal activity-history events older than 20 days. Application tracker entries are preserved until the user explicitly deletes them. The cleanup does not log in to or modify any external job portal and cannot withdraw external applications.
+The selected automatic mode means scheduled discovery and automatic matching. A discovered opportunity is saved to the existing tracker as **Saved**, not falsely marked as submitted. Actual external application submission is not enabled because these providers do not expose an approved application-submission API in this project. Provider-specific submission adapters must be added only when the provider officially supports them and the candidate has authorized the integration. CAPTCHA, OTP, consent declarations and identity checks are never bypassed; the agent must not fabricate answers or claim an application was submitted without provider confirmation.
 
-## Run locally
+## Local setup
 
-\`\`\`bash
+```bash
 python -m venv .venv
-# Windows: .venv\Scripts\activate
+# Windows: .venv\\Scripts\\activate
 # macOS/Linux: source .venv/bin/activate
 pip install -r requirements.txt
 uvicorn app.main:app --reload
-\`\`\`
+```
 
-Open http://127.0.0.1:8000. API documentation is available at http://127.0.0.1:8000/docs.
+Open http://127.0.0.1:8000 and http://127.0.0.1:8000/agent.
 
-## Import job listings
+## Render deployment
 
-Upload a UTF-8 CSV with columns:
+This repository includes `render.yaml`. In Render, create a new Blueprint deployment from this repository and confirm the service and persistent disk configuration. The blueprint mounts persistent storage at `/data` and sets `JOBPILOT_DATA_DIR=/data`.
 
-\`title, company, platform, location, role_type, stipend, salary, url, description, posted_date\`
+Run a single web instance while using the in-process six-hour scheduler. Multiple workers or replicas can run duplicate scans; for horizontal scaling, move scheduled scans to a dedicated worker/cron service with a distributed lock.
 
-For paid internships, stipend must be a positive numeric amount. Missing or unknown stipend is not considered paid.
+## API
 
-## API overview
+Existing endpoints remain available, including `/api/profile`, `/api/resume`, `/api/listings`, `/api/import`, `/api/applications`, `/api/stats` and `/api/memory`.
 
-- \`GET/PUT /api/profile\`
-- \`POST /api/resume\`
-- \`GET /api/listings\`
-- \`POST /api/import\`
-- \`GET/POST /api/applications\`
-- \`PATCH/DELETE /api/applications/{id}\`
-- \`GET /api/applications/{id}/activity\`
-- \`GET/PUT /api/memory\`
-- \`POST /api/memory/cleanup\`
-- \`GET /api/stats\`
-- \`GET /health\`
+New AutoApply endpoints:
 
-## Important limitations and production checklist
+- `POST /api/agent/scan` — run a discovery scan now.
+- `GET /api/agent/opportunities` — list and filter discovered opportunities.
+- `POST /api/agent/opportunities/{id}/save` — save to the application tracker.
+- `GET /api/agent/assignments` — list assignment tasks.
+- `POST /api/agent/assignments` — create an assignment.
+- `PATCH /api/agent/assignments/{id}` — update task status or details.
+- `GET /api/agent/runs` — recent scan history.
+- `GET /api/agent/status` — agent health and counters.
 
-- Live job-board search and automatic external application submission are not implemented. Use permitted official APIs/feeds or user-authorized workflows and follow each platform's terms, authentication and rate limits.
-- CAPTCHA or OTP protections must never be bypassed. Applicants should review applications and answers before submission.
-- Skill detection uses a curated vocabulary and should be reviewed by the candidate.
-- Scanned/image-only PDFs require OCR before text can be extracted.
-- This starter does not include user authentication or multi-user isolation. Add authentication, authorization, HTTPS and CSRF protections before exposing it publicly.
-- Configure a persistent writable directory with \`JOBPILOT_DATA_DIR\`. For multi-instance production deployments, use a managed database instead of SQLite.
-- Do not commit API keys, credentials, session cookies or resumes.
+## Security and production checklist
+
+- Configure authentication and per-user data isolation before public multi-user use; the current project is a single-user personal dashboard.
+- Use HTTPS, restrict CORS, secure secrets, and back up the persistent database.
+- Do not store portal passwords, session cookies, OTPs or API secrets in source control.
+- Review provider terms, API quotas and privacy requirements before enabling new integrations.
+- Review application answers and eligibility declarations. Never auto-submit guessed or inaccurate personal information.
