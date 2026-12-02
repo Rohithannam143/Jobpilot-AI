@@ -15,12 +15,14 @@ from typing import Any
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
+from apscheduler.schedulers.background import BackgroundScheduler
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("JOBPILOT_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
 DB_PATH = DATA_DIR / "jobpilot.sqlite3"
 router = APIRouter(prefix="/api/agent", tags=["Autonomous agent"])
+_scheduler: BackgroundScheduler | None = None
 
 DEFAULT_TERMS = [
     "python developer", "full stack developer", "react developer", "frontend developer",
@@ -214,8 +216,16 @@ def save_for_application(opportunity_id: int):
         row = c.execute("SELECT * FROM agent_opportunities WHERE id=?", (opportunity_id,)).fetchone()
         if not row: raise HTTPException(404, "Opportunity not found")
         c.execute("UPDATE agent_opportunities SET state='saved' WHERE id=?", (opportunity_id,))
+        existing = c.execute("SELECT id FROM applications WHERE company=? AND role=? AND url=?",
+                             (row["company"], row["title"], row["url"])).fetchone()
+        if not existing:
+            c.execute("""INSERT INTO applications(company,role,platform,status,url,location,applied_on,notes)
+                         VALUES(?,?,?,'Saved',?,?,?,'Saved from AutoApply AI discovery')""",
+                      (row["company"] or "Company not listed", row["title"], row["source"],
+                       row["url"], row["location"], datetime.now().date().isoformat()))
         c.commit()
-    return {"status": "saved", "opportunity_id": opportunity_id}
+    return {"status": "saved", "opportunity_id": opportunity_id,
+            "message": "Opportunity added to the existing application tracker as Saved. It has not been submitted to the provider."}
 
 @router.get("/assignments")
 def assignments():
@@ -268,3 +278,21 @@ def agent_status():
             "last_scan": last["created_at"] if last else None,
             "automatic_submission": "disabled_until_official_provider_api_configured",
             "execution_note": "The agent can discover, score, prepare and track applications. It does not bypass CAPTCHA/OTP or submit fabricated answers. Provider-specific submission adapters must be enabled only where officially supported."}
+
+
+def start_scheduler():
+    """Run discovery automatically every six hours in the single web worker."""
+    global _scheduler
+    init_agent_db()
+    if _scheduler and _scheduler.running:
+        return
+    _scheduler = BackgroundScheduler(timezone="UTC")
+    _scheduler.add_job(scan, "interval", hours=6, id="autoapply_discovery",
+                       replace_existing=True, max_instances=1, coalesce=True)
+    _scheduler.start()
+
+def stop_scheduler():
+    global _scheduler
+    if _scheduler and _scheduler.running:
+        _scheduler.shutdown(wait=False)
+    _scheduler = None
