@@ -18,11 +18,11 @@ from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
 from app.agent import router as agent_router, start_scheduler, stop_scheduler
+from app.database import connect
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("JOBPILOT_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DATA_DIR / "jobpilot.sqlite3"
 MAX_UPLOAD_BYTES = 8 * 1024 * 1024
 RETENTION_DAYS = 20
 
@@ -98,14 +98,7 @@ class MemorySettings(BaseModel):
     enabled: bool
 
 
-def connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys = ON")
-    return conn
-
-
-def columns(conn: sqlite3.Connection, table: str) -> set[str]:
+def columns(conn, table: str) -> set[str]:
     return {row["name"] for row in conn.execute("PRAGMA table_info(" + table + ")")}
 
 
@@ -488,10 +481,10 @@ def create_application(payload: ApplicationCreate) -> dict[str, Any]:
     with closing(connect()) as conn:
         cur = conn.execute("""INSERT INTO applications
         (company,role,platform,status,url,location,applied_on,notes,created_at,updated_at)
-        VALUES(?,?,?,?,?,?,?,?,?,?)""",
+        VALUES(?,?,?,?,?,?,?,?,?,?) RETURNING id""",
         (payload.company.strip(), payload.role.strip(), platform, status, url,
          payload.location.strip(), applied_on, payload.notes.strip(), iso_now(), iso_now()))
-        app_id = cur.lastrowid
+        app_id = cur.fetchone()["id"]
         add_event(conn, app_id, "Created", "Application added as " + status)
         conn.commit()
         row = conn.execute("SELECT * FROM applications WHERE id=?", (app_id,)).fetchone()
