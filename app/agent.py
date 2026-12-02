@@ -16,11 +16,11 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import HTMLResponse
 from pydantic import BaseModel, Field
 from apscheduler.schedulers.background import BackgroundScheduler
+from app.database import connect
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("JOBPILOT_DATA_DIR", BASE_DIR / "data"))
 DATA_DIR.mkdir(parents=True, exist_ok=True)
-DB_PATH = DATA_DIR / "jobpilot.sqlite3"
 router = APIRouter(prefix="/api/agent", tags=["Autonomous agent"])
 _scheduler: BackgroundScheduler | None = None
 
@@ -42,10 +42,7 @@ def now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
 def db():
-    conn = sqlite3.connect(DB_PATH)
-    conn.row_factory = sqlite3.Row
-    conn.execute("PRAGMA foreign_keys=ON")
-    return conn
+    return connect()
 
 def init_agent_db():
     with closing(db()) as c:
@@ -239,11 +236,11 @@ def create_assignment(payload: AssignmentCreate):
     with closing(db()) as c:
         cur = c.execute("""INSERT INTO agent_assignments
           (opportunity_id,company,role,title,instructions,assignment_url,submission_url,deadline,mandatory,status,notes)
-          VALUES(?,?,?,?,?,?,?,?,?,'pending',?)""",
+          VALUES(?,?,?,?,?,?,?,?,?,'pending',?) RETURNING id""",
           (payload.opportunity_id,payload.company,payload.role,payload.title,payload.instructions,
            payload.assignment_url,payload.submission_url,payload.deadline,int(payload.mandatory),payload.notes))
         c.commit()
-        return dict(c.execute("SELECT * FROM agent_assignments WHERE id=?", (cur.lastrowid,)).fetchone())
+        return dict(c.execute("SELECT * FROM agent_assignments WHERE id=?", (cur.fetchone()["id"],)).fetchone())
 
 @router.patch("/assignments/{assignment_id}")
 def update_assignment(assignment_id: int, payload: AssignmentUpdate):
