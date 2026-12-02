@@ -17,7 +17,7 @@ from fastapi import FastAPI, File, Form, HTTPException, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 from pypdf import PdfReader
-from app.agent import router as agent_router
+from app.agent import router as agent_router, start_scheduler, stop_scheduler
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 DATA_DIR = Path(os.getenv("JOBPILOT_DATA_DIR", BASE_DIR / "data"))
@@ -29,6 +29,14 @@ RETENTION_DAYS = 20
 app = FastAPI(title="JobPilot AI", version="1.0.0",
               description="Personal job discovery and application command center")
 app.include_router(agent_router)
+
+@app.on_event("startup")
+def start_autoapply_scheduler() -> None:
+    start_scheduler()
+
+@app.on_event("shutdown")
+def stop_autoapply_scheduler() -> None:
+    stop_scheduler()
 
 @app.get("/agent", response_class=HTMLResponse)
 def autonomous_dashboard() -> str:
