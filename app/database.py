@@ -3,9 +3,11 @@ from __future__ import annotations
 import os
 import re
 import sqlite3
+from pathlib import Path
 from typing import Any
 
 DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+Path(os.getenv("JOBPILOT_DATA_DIR", "data")).mkdir(parents=True, exist_ok=True)
 
 class HybridRow(dict):
     """Mapping row that also supports SQLite-style integer indexing."""
