@@ -30,14 +30,6 @@ app = FastAPI(title="JobPilot AI", version="1.0.0",
               description="Personal job discovery and application command center")
 app.include_router(agent_router)
 
-@app.on_event("startup")
-def start_autoapply_scheduler() -> None:
-    start_scheduler()
-
-@app.on_event("shutdown")
-def stop_autoapply_scheduler() -> None:
-    stop_scheduler()
-
 @app.get("/agent", response_class=HTMLResponse)
 def autonomous_dashboard() -> str:
     return (BASE_DIR / "app" / "agent.html").read_text(encoding="utf-8")
@@ -211,6 +203,11 @@ def run_retention_cleanup(force: bool = False) -> dict[str, Any]:
 def startup() -> None:
     init_db()
     run_retention_cleanup()
+    start_scheduler()
+
+@app.on_event("shutdown")
+def shutdown() -> None:
+    stop_scheduler()
 
 
 @app.middleware("http")
